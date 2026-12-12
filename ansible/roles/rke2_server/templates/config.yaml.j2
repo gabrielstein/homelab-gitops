@@ -1,0 +1,16 @@
+# Managed by Ansible (homelab-gitops)
+{% if inventory_hostname != groups['rke2_servers'][0] %}
+server: https://{{ rke2_api_host }}:9345
+{% endif %}
+token: {{ rke2_token }}
+write-kubeconfig-mode: "0600"
+secrets-encryption: true
+tls-san:
+{% for san in rke2_tls_san %}
+  - {{ san }}
+{% endfor %}
+{% if rke2_cis_profile %}
+profile: cis
+{% endif %}
+node-label:
+  - homelab/role=control-plane

@@ -1,0 +1,11 @@
+---
+common_packages:
+  - curl
+  - chrony
+  - tar
+common_ssh_hardening:
+  PermitRootLogin: "no"
+  PasswordAuthentication: "no"
+  KbdInteractiveAuthentication: "no"
+  X11Forwarding: "no"
+  MaxAuthTries: "3"

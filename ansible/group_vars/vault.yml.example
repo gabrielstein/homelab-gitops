@@ -1,0 +1,5 @@
+---
+# cp vault.yml.example vault.yml
+# ansible-vault encrypt group_vars/vault.yml
+# Generate a token with: openssl rand -hex 32
+vault_rke2_token: CHANGE-ME

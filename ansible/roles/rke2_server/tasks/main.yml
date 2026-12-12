@@ -1,0 +1,78 @@
+---
+- name: Create the etcd user required by the CIS profile
+  ansible.builtin.user:
+    name: etcd
+    system: true
+    shell: /sbin/nologin
+    create_home: false
+    comment: etcd user
+  when: rke2_cis_profile
+
+- name: Create the RKE2 config directory
+  ansible.builtin.file:
+    path: /etc/rancher/rke2
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Write the RKE2 server config
+  ansible.builtin.template:
+    src: config.yaml.j2
+    dest: /etc/rancher/rke2/config.yaml
+    owner: root
+    group: root
+    mode: "0600"
+  notify: Restart rke2-server
+
+- name: Download the RKE2 installer
+  ansible.builtin.get_url:
+    url: https://get.rke2.io
+    dest: /usr/local/sbin/rke2-install.sh
+    mode: "0700"
+
+- name: Install RKE2 server
+  ansible.builtin.command: /usr/local/sbin/rke2-install.sh
+  environment:
+    INSTALL_RKE2_VERSION: "{{ rke2_version }}"
+    INSTALL_RKE2_TYPE: server
+    INSTALL_RKE2_METHOD: tar
+  args:
+    creates: /usr/local/bin/rke2
+
+- name: Apply the CIS kernel parameters shipped with RKE2
+  ansible.builtin.copy:
+    src: /usr/local/share/rke2/rke2-cis-sysctl.conf
+    dest: /etc/sysctl.d/60-rke2-cis.conf
+    remote_src: true
+    mode: "0644"
+  when: rke2_cis_profile
+  notify: Reload sysctl
+
+- name: Flush handlers before the first start
+  ansible.builtin.meta: flush_handlers
+
+- name: Start and enable rke2-server
+  ansible.builtin.systemd:
+    name: rke2-server
+    state: started
+    enabled: true
+
+- name: Wait until this node reports Ready
+  ansible.builtin.command: >-
+    /var/lib/rancher/rke2/bin/kubectl
+    --kubeconfig /etc/rancher/rke2/rke2.yaml
+    get node {{ inventory_hostname }}
+    -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}'
+  register: rke2_server_node_ready
+  until: rke2_server_node_ready.stdout == "True"
+  retries: 60
+  delay: 10
+  changed_when: false
+
+- name: Fetch the admin kubeconfig to the control machine
+  ansible.builtin.fetch:
+    src: /etc/rancher/rke2/rke2.yaml
+    dest: "{{ playbook_dir }}/../kubeconfig-{{ inventory_hostname }}.yaml"
+    flat: true
+  when: inventory_hostname == groups['rke2_servers'][0]

@@ -1,0 +1,192 @@
+# Pluggable security scanning.
+#
+# Layer 1 - open-source baseline: always on, no account needed.
+# Layer 2 - vendor adapters: each one is off until you set a repository
+#           variable ENABLE_<VENDOR>=true and add its secrets.
+#
+# Every scanner follows the same contract:
+#   1. it runs in its own job, so one vendor never blocks another,
+#   2. it writes SARIF,
+#   3. it uploads with its own category, so all findings land side by side
+#      in GitHub's Security tab and can be compared vendor against vendor.
+# See docs/adding-a-scanner.md to plug in another tool.
+#
+# Supply chain: Renovate (renovate.json) rewrites every action reference below
+# to a full commit SHA. Tags can be moved - the March 2026 trivy-action
+# incident force-pushed 76 of 77 tags to credential-stealing code.
+
+name: security-scan
+
+on:
+  workflow_call:
+  schedule:
+    - cron: "17 4 * * 1" # weekly re-scan: new CVEs appear without code changes
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+
+env:
+  # Findings at these levels fail the baseline jobs. Override with a repository variable.
+  FAIL_ON: ${{ vars.SECURITY_FAIL_ON || 'CRITICAL,HIGH' }}
+
+jobs:
+  # --------------------------------------------------------------------------
+  # Layer 1: open-source baseline
+  # --------------------------------------------------------------------------
+  secrets-gitleaks:
+    name: Secrets - Gitleaks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
+
+  iac-trivy:
+    name: IaC - Trivy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scan Terraform, Kubernetes and Helm config (SARIF)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: config
+          scan-ref: .
+          format: sarif
+          output: trivy.sarif
+          exit-code: "0"
+      - uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: trivy.sarif
+          category: trivy-config
+      - name: Gate on severity
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: config
+          scan-ref: .
+          severity: ${{ env.FAIL_ON }}
+          exit-code: "1"
+          skip-setup-trivy: true
+
+  iac-checkov:
+    name: IaC - Checkov
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: .
+          framework: terraform,kubernetes,ansible,github_actions
+          output_format: cli,sarif
+          output_file_path: console,checkov.sarif
+          soft_fail: ${{ vars.CHECKOV_SOFT_FAIL || 'false' }}
+      - uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: checkov.sarif
+          category: checkov
+
+  # --------------------------------------------------------------------------
+  # Layer 2: vendor adapters (opt-in)
+  # --------------------------------------------------------------------------
+  snyk-iac:
+    name: Vendor - Snyk IaC
+    if: vars.ENABLE_SNYK == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: snyk/actions/iac@master
+        continue-on-error: true
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        with:
+          file: terraform gitops
+          args: --severity-threshold=high --sarif-file-output=snyk.sarif
+      - uses: github/codeql-action/upload-sarif@v3
+        if: always() && hashFiles('snyk.sarif') != ''
+        with:
+          sarif_file: snyk.sarif
+          category: snyk-iac
+
+  prisma-cloud:
+    name: Vendor - Prisma Cloud (Palo Alto)
+    if: vars.ENABLE_PRISMA_CLOUD == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Same Checkov engine, but findings and policies are synced with your Prisma Cloud tenant.
+      - uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: .
+          framework: terraform,kubernetes,ansible
+          api-key: ${{ secrets.PRISMA_ACCESS_KEY_ID }}::${{ secrets.PRISMA_SECRET_KEY }}
+          prisma-api-url: ${{ vars.PRISMA_API_URL }}
+          output_format: cli,sarif
+          output_file_path: console,prisma.sarif
+          soft_fail: true
+      - uses: github/codeql-action/upload-sarif@v3
+        if: always() && hashFiles('prisma.sarif') != ''
+        with:
+          sarif_file: prisma.sarif
+          category: prisma-cloud
+
+  wiz-iac:
+    name: Vendor - Wiz CLI
+    if: vars.ENABLE_WIZ == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download wizcli
+        run: |
+          curl -sSLo wizcli https://downloads.wiz.io/wizcli/latest/wizcli-linux-amd64
+          chmod +x wizcli
+      # Flags follow the Wiz CLI docs at the time of writing; check them against your tenant's wizcli version.
+      - name: Authenticate
+        run: ./wizcli auth --id "$WIZ_CLIENT_ID" --secret "$WIZ_CLIENT_SECRET"
+        env:
+          WIZ_CLIENT_ID: ${{ secrets.WIZ_CLIENT_ID }}
+          WIZ_CLIENT_SECRET: ${{ secrets.WIZ_CLIENT_SECRET }}
+      - name: Scan IaC
+        continue-on-error: true
+        run: ./wizcli iac scan --path . --output wiz.sarif,sarif
+      - uses: github/codeql-action/upload-sarif@v3
+        if: always() && hashFiles('wiz.sarif') != ''
+        with:
+          sarif_file: wiz.sarif
+          category: wiz-iac
+
+  gitguardian:
+    name: Vendor - GitGuardian secrets
+    if: vars.ENABLE_GITGUARDIAN == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: GitGuardian/ggshield-action@v1
+        env:
+          GITHUB_PUSH_BEFORE_SHA: ${{ github.event.before }}
+          GITHUB_PUSH_BASE_SHA: ${{ github.event.base }}
+          GITHUB_PULL_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          GITHUB_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GITGUARDIAN_API_KEY: ${{ secrets.GITGUARDIAN_API_KEY }}
+
+  sonarqube:
+    name: Vendor - SonarQube
+    if: vars.ENABLE_SONARQUBE == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # Reads sonar-project.properties. Works with SonarQube Cloud and self-hosted SonarQube.
+      - uses: SonarSource/sonarqube-scan-action@v5
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL || 'https://sonarcloud.io' }}

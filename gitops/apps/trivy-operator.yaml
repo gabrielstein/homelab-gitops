@@ -1,0 +1,43 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: trivy-operator
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-5"
+spec:
+  project: default
+  source:
+    repoURL: https://aquasecurity.github.io/helm-charts/
+    chart: trivy-operator
+    targetRevision: 0.33.1
+    helm:
+      valuesObject:
+        trivy:
+          ignoreUnfixed: true
+        operator:
+          # Continuous in-cluster scanning: vulnerabilities, misconfigurations,
+          # exposed secrets, RBAC and the CIS / NSA benchmarks.
+          scanJobsConcurrentLimit: 3
+          builtInTrivyServer: true
+        compliance:
+          specs:
+            - k8s-cis-1.23
+            - k8s-nsa-1.0
+            - k8s-pss-restricted-0.1
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: trivy-system
+  syncPolicy:
+    # Documented exception: the node-collector job needs host access to run the
+    # CIS node checks, so this one namespace is not held to "restricted".
+    managedNamespaceMetadata:
+      labels:
+        pod-security.kubernetes.io/enforce: privileged
+        pod-security.kubernetes.io/warn: restricted
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

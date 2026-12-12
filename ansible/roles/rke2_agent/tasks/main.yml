@@ -1,0 +1,50 @@
+---
+- name: Create the RKE2 config directory
+  ansible.builtin.file:
+    path: /etc/rancher/rke2
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Write the RKE2 agent config
+  ansible.builtin.template:
+    src: config.yaml.j2
+    dest: /etc/rancher/rke2/config.yaml
+    owner: root
+    group: root
+    mode: "0600"
+  notify: Restart rke2-agent
+
+- name: Download the RKE2 installer
+  ansible.builtin.get_url:
+    url: https://get.rke2.io
+    dest: /usr/local/sbin/rke2-install.sh
+    mode: "0700"
+
+- name: Install RKE2 agent
+  ansible.builtin.command: /usr/local/sbin/rke2-install.sh
+  environment:
+    INSTALL_RKE2_VERSION: "{{ rke2_version }}"
+    INSTALL_RKE2_TYPE: agent
+    INSTALL_RKE2_METHOD: tar
+  args:
+    creates: /usr/local/bin/rke2
+
+- name: Apply the CIS kernel parameters shipped with RKE2
+  ansible.builtin.copy:
+    src: /usr/local/share/rke2/rke2-cis-sysctl.conf
+    dest: /etc/sysctl.d/60-rke2-cis.conf
+    remote_src: true
+    mode: "0644"
+  when: rke2_cis_profile
+  notify: Reload sysctl
+
+- name: Flush handlers before the first start
+  ansible.builtin.meta: flush_handlers
+
+- name: Start and enable rke2-agent
+  ansible.builtin.systemd:
+    name: rke2-agent
+    state: started
+    enabled: true

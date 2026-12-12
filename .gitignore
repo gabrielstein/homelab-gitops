@@ -1,0 +1,17 @@
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
+
+# Ansible
+ansible/inventory.ini
+ansible/group_vars/vault.yml
+ansible/kubeconfig-*.yaml
+*.retry
+
+# Scanner output
+*.sarif
+results.json

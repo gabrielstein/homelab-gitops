@@ -1,0 +1,8 @@
+# Managed by Ansible (homelab-gitops)
+server: https://{{ rke2_api_host }}:9345
+token: {{ rke2_token }}
+{% if rke2_cis_profile %}
+profile: cis
+{% endif %}
+node-label:
+  - homelab/role=worker

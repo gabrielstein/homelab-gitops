@@ -1,0 +1,40 @@
+---
+# Ansible installs Argo CD once. From then on Argo CD manages itself and
+# everything else from the gitops/ folder; Ansible no longer touches the cluster.
+
+- name: Create the argocd namespace
+  ansible.builtin.shell: >-
+    set -o pipefail &&
+    {{ argocd_bootstrap_kubectl }} create namespace argocd --dry-run=client -o yaml
+    | {{ argocd_bootstrap_kubectl }} apply -f -
+  args:
+    executable: /bin/bash
+  register: argocd_bootstrap_ns
+  changed_when: "'created' in argocd_bootstrap_ns.stdout"
+
+- name: Install Argo CD {{ argocd_version }}
+  ansible.builtin.command: >-
+    {{ argocd_bootstrap_kubectl }} apply --server-side --force-conflicts
+    -n argocd -f {{ argocd_bootstrap_manifest_url }}
+  register: argocd_bootstrap_install
+  changed_when: "'serverside-applied' in argocd_bootstrap_install.stdout"
+
+- name: Wait for the Argo CD repo server and application controller
+  ansible.builtin.command: >-
+    {{ argocd_bootstrap_kubectl }} -n argocd rollout status {{ item }} --timeout=300s
+  loop:
+    - deployment/argocd-repo-server
+    - statefulset/argocd-application-controller
+  changed_when: false
+
+- name: Render the root application
+  ansible.builtin.template:
+    src: root-app.yaml.j2
+    dest: /var/lib/rancher/rke2/argocd-root-app.yaml
+    mode: "0600"
+
+- name: Apply the root application (app of apps)
+  ansible.builtin.command: >-
+    {{ argocd_bootstrap_kubectl }} apply -f /var/lib/rancher/rke2/argocd-root-app.yaml
+  register: argocd_bootstrap_root
+  changed_when: "'unchanged' not in argocd_bootstrap_root.stdout"

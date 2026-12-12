@@ -1,0 +1,79 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests",
+    ":semanticCommits"
+  ],
+  "labels": [
+    "dependencies"
+  ],
+  "argocd": {
+    "managerFilePatterns": [
+      "/^gitops/apps/.+\\.yaml$/"
+    ]
+  },
+  "kubernetes": {
+    "managerFilePatterns": [
+      "/^gitops/workloads/.+\\.yaml$/"
+    ]
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Versions marked with a renovate comment in workflows",
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+\\w+: (?<currentValue>\\S+)"
+      ],
+      "managerFilePatterns": [
+        "/^\\.github/workflows/.+\\.ya?ml$/"
+      ]
+    },
+    {
+      "customType": "regex",
+      "description": "RKE2 version in Ansible",
+      "matchStrings": [
+        "rke2_version: (?<currentValue>\\S+)"
+      ],
+      "datasourceTemplate": "github-releases",
+      "depNameTemplate": "rancher/rke2",
+      "managerFilePatterns": [
+        "/^ansible/group_vars/rke2\\.yml$/"
+      ]
+    },
+    {
+      "customType": "regex",
+      "description": "Argo CD version in Ansible",
+      "matchStrings": [
+        "argocd_version: (?<currentValue>\\S+)"
+      ],
+      "datasourceTemplate": "github-releases",
+      "depNameTemplate": "argoproj/argo-cd",
+      "managerFilePatterns": [
+        "/^ansible/group_vars/rke2\\.yml$/"
+      ]
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Kubernetes distribution and GitOps engine: review by hand",
+      "matchDepNames": [
+        "rancher/rke2",
+        "argoproj/argo-cd"
+      ],
+      "automerge": false
+    },
+    {
+      "description": "Patch updates of scanners and actions merge on green CI",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchUpdateTypes": [
+        "patch",
+        "digest",
+        "pinDigest"
+      ],
+      "automerge": true
+    }
+  ]
+}

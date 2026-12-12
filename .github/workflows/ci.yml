@@ -1,0 +1,79 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  terraform:
+    name: Terraform fmt, validate, tflint
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: terraform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false -input=false
+      - run: terraform validate
+      - uses: terraform-linters/setup-tflint@v4
+      - run: tflint --init && tflint --format compact
+
+  ansible:
+    name: ansible-lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ansible-core ansible-lint
+      - name: Lint playbooks and roles
+        working-directory: ansible
+        run: |
+          cp group_vars/vault.yml.example group_vars/vault.yml
+          ansible-lint playbooks/site.yml
+
+  kubernetes:
+    name: Manifests and policies
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install kubeconform and the Kyverno CLI
+        env:
+          # renovate: datasource=github-releases depName=yannh/kubeconform
+          KUBECONFORM_VERSION: v0.7.0
+          # renovate: datasource=github-releases depName=kyverno/kyverno
+          KYVERNO_VERSION: v1.18.0
+        run: |
+          curl -sSL "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" \
+            | sudo tar -xz -C /usr/local/bin kubeconform
+          curl -sSL "https://github.com/kyverno/kyverno/releases/download/${KYVERNO_VERSION}/kyverno-cli_${KYVERNO_VERSION}_linux_x86_64.tar.gz" \
+            | sudo tar -xz -C /usr/local/bin kyverno
+      - name: Validate workload manifests against the Kubernetes schema
+        run: kubeconform -strict -summary gitops/workloads
+      - name: Shift left - run the cluster's admission policies in CI
+        run: |
+          kyverno apply gitops/platform/kyverno-policies \
+            --resource gitops/workloads/podinfo \
+            --policy-report --audit-warn
+
+  security:
+    name: Security scans
+    needs: [terraform, ansible, kubernetes]
+    permissions:
+      contents: read
+      security-events: write
+      pull-requests: read
+    uses: ./.github/workflows/security-scan.yml
+    secrets: inherit

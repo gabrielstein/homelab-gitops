@@ -1,0 +1,20 @@
+---
+# Pin versions so every rebuild is reproducible; Renovate proposes updates.
+rke2_version: v1.34.13+rke2r1
+argocd_version: v3.6.4
+
+# Run RKE2 with its CIS hardening profile (etcd user, kernel parameters, PSA restricted).
+rke2_cis_profile: true
+
+# The first server initialises the cluster; every other node joins it.
+rke2_api_host: "{{ hostvars[groups['rke2_servers'][0]]['ansible_host'] }}"
+rke2_tls_san:
+  - "{{ rke2_api_host }}"
+  - rke2.lab.local
+
+# Secret: keep the real value in group_vars/vault.yml, encrypted with ansible-vault.
+rke2_token: "{{ vault_rke2_token }}"
+
+# Git repository that Argo CD watches.
+gitops_repo_url: https://github.com/YOUR-GITHUB-USER/homelab-gitops.git
+gitops_repo_revision: main

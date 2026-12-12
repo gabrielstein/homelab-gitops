@@ -1,0 +1,39 @@
+---
+- name: Harden every node
+  hosts: rke2
+  become: true
+  vars_files:
+    - ../group_vars/vault.yml
+  roles:
+    - common
+
+- name: Bootstrap the first control-plane node
+  hosts: rke2_servers[0]
+  become: true
+  vars_files:
+    - ../group_vars/vault.yml
+  roles:
+    - rke2_server
+
+- name: Join additional control-plane nodes
+  hosts: rke2_servers[1:]
+  become: true
+  serial: 1
+  vars_files:
+    - ../group_vars/vault.yml
+  roles:
+    - rke2_server
+
+- name: Join worker nodes
+  hosts: rke2_agents
+  become: true
+  vars_files:
+    - ../group_vars/vault.yml
+  roles:
+    - rke2_agent
+
+- name: Hand the cluster over to Argo CD
+  hosts: rke2_servers[0]
+  become: true
+  roles:
+    - argocd_bootstrap
