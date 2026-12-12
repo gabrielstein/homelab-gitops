@@ -21,7 +21,7 @@ Copy this block into `security-scan.yml` and fill in the vendor's CLI or action:
     if: vars.ENABLE_ACME == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Scan
         continue-on-error: true   # the baseline jobs gate the build; vendors report
         env:
