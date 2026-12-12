@@ -8,7 +8,7 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: https://github.com/YOUR-GITHUB-USER/homelab-gitops.git
+    repoURL: https://github.com/gabrielstein/homelab-gitops.git
     targetRevision: main
     path: gitops/platform/kyverno-policies
   destination:

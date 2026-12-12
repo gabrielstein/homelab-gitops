@@ -4,6 +4,27 @@ A hardened Kubernetes homelab built the way I would build it for a customer: inf
 
 **Stack:** Proxmox · Terraform · Ansible · RKE2 (CIS profile) · Argo CD · Kyverno · Trivy Operator · GitHub Actions · Renovate
 
+> **Status:** work in progress. The code is written and linted, but not yet run end to end on my Proxmox host. Fixes from the first real deployment will land as pull requests.
+
+## Why I built this
+
+**A homelab I can rebuild in one evening.** My lab used to be a set of VMs I had clicked together and half-remembered. Now every node, setting and application is in Git. If I break something, I destroy it and run the pipeline again.
+
+**Learning by doing.** I am preparing for the CKA and CKS exams. Reading about Pod Security Admission, NetworkPolicies, CIS benchmarks or supply-chain security is one thing; having them block my own deployments is how they stick. The table at the end of this page maps each exam topic to the file that covers it.
+
+**Comparing tools on the same code.** In my work with enterprise customers and partners, the question is rarely "do we scan?" but "which scanner, and how does it compare to the one we already have?". Vendor demos run on vendor-picked examples. Here every scanner gets the same Terraform, Ansible and Kubernetes code, writes its findings in the same format (SARIF), and lands side by side in GitHub's Security tab. That makes differences in coverage, noise and false positives visible.
+
+## How it works
+
+A change travels through four stages:
+
+1. **Provision.** Terraform clones VMs on Proxmox from a cloud-init template and writes the Ansible inventory.
+2. **Configure.** Ansible hardens the operating system (SSH, swap, time sync), installs RKE2 with its CIS profile, joins the nodes, and installs Argo CD once.
+3. **Deliver.** Argo CD watches `gitops/apps` in this repository (app-of-apps pattern) and installs Kyverno, the policies, Trivy Operator and the demo workload. From here on, the cluster only changes when `main` changes.
+4. **Guard.** Every pull request runs linters, the open-source scanners and the same Kyverno policies the cluster enforces. In the cluster, Kyverno and Pod Security Admission block what CI missed, and Trivy Operator keeps scanning what is already running.
+
+Day-to-day work is a pull request: change a manifest, let CI scan it, merge, and Argo CD rolls it out. Renovate opens pull requests for new versions of RKE2, Argo CD, Helm charts, images and actions, so updates go through the same checks.
+
 ## Architecture
 
 ```mermaid
@@ -64,7 +85,7 @@ docs/              How to extend the pipeline
 
 Requirements: a Proxmox VE host with a cloud-init template (Ubuntu 24.04 or openSUSE Leap 15.6), an API token, Terraform ≥ 1.6, Ansible ≥ 2.16.
 
-1. **Point the repo at your fork.** Replace `YOUR-GITHUB-USER` in `ansible/group_vars/rke2.yml` and `gitops/apps/*.yaml`.
+1. **Fork and point the repo at your fork.** Replace `gabrielstein` with your GitHub user in `ansible/group_vars/rke2.yml` and `gitops/apps/*.yaml`.
 2. **Create the VMs.**
    ```bash
    export PROXMOX_VE_ENDPOINT="https://pve.lab.local:8006/"

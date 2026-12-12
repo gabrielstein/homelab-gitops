@@ -16,5 +16,5 @@ rke2_tls_san:
 rke2_token: "{{ vault_rke2_token }}"
 
 # Git repository that Argo CD watches.
-gitops_repo_url: https://github.com/YOUR-GITHUB-USER/homelab-gitops.git
+gitops_repo_url: https://github.com/gabrielstein/homelab-gitops.git
 gitops_repo_revision: main
