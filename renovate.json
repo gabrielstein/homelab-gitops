@@ -74,6 +74,13 @@
         "pinDigest"
       ],
       "automerge": true
+    },
+    {
+      "description": "Pin workload images to digests (closes the CKV_K8S_43 exception)",
+      "matchManagers": [
+        "kubernetes"
+      ],
+      "pinDigests": true
     }
   ]
 }

@@ -2,8 +2,13 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: podinfo
+  namespace: podinfo
   labels:
     app.kubernetes.io/name: podinfo
+  annotations:
+    # Documented exceptions, reviewed like any other code change.
+    checkov.io/skip1: CKV_K8S_11=No CPU limit on purpose - limits cause CFS throttling; the CPU request guarantees the share
+    checkov.io/skip2: CKV_K8S_43=Renovate pins the image digest in its first pull request; remove this skip once merged
 spec:
   replicas: 2
   selector:
@@ -24,6 +29,7 @@ spec:
       containers:
         - name: podinfo
           image: ghcr.io/stefanprodan/podinfo:6.7.1
+          imagePullPolicy: Always
           command:
             - ./podinfo
             - --port=9898

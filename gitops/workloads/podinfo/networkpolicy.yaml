@@ -3,6 +3,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: default-deny
+  namespace: podinfo
 spec:
   podSelector: {}
   policyTypes:
@@ -13,6 +14,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: allow-podinfo-http
+  namespace: podinfo
 spec:
   podSelector:
     matchLabels:
@@ -28,6 +30,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: allow-dns
+  namespace: podinfo
 spec:
   podSelector: {}
   policyTypes:
