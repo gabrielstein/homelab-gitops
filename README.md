@@ -1,5 +1,7 @@
 # homelab-gitops
 
+[![ci](https://github.com/gabrielstein/homelab-gitops/actions/workflows/ci.yml/badge.svg)](https://github.com/gabrielstein/homelab-gitops/actions/workflows/ci.yml)
+
 A hardened Kubernetes homelab built the way I would build it for a customer: infrastructure as code, GitOps delivery, and security checks at every stage, from the commit to the running pod.
 
 **Stack:** Proxmox · Terraform · Ansible · RKE2 (CIS profile) · Argo CD · Kyverno · Trivy Operator · GitHub Actions · Renovate
