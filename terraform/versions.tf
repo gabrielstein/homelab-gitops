@@ -2,17 +2,14 @@ terraform {
   required_version = ">= 1.6.0"
 
   required_providers {
-    proxmox = {
-      source  = "bpg/proxmox"
-      version = "~> 0.66"
+    # v0.9 is a rewrite: its schema mirrors the libvirt XML and is NOT compatible with v0.8 examples.
+    libvirt = {
+      source  = "dmacvicar/libvirt"
+      version = "~> 0.9.9"
     }
     local = {
       source  = "hashicorp/local"
       version = "~> 2.5"
     }
   }
-
-  # Local state is fine for a homelab. Swap in an S3/MinIO or Terraform Cloud
-  # backend when you want shared, locked state.
-  # backend "s3" {}
 }

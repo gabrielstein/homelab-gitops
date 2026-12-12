@@ -4,9 +4,11 @@
 
 A hardened Kubernetes homelab built the way I would build it for a customer: infrastructure as code, GitOps delivery, and security checks at every stage, from the commit to the running pod.
 
-**Stack:** Proxmox · Terraform · Ansible · RKE2 (CIS profile) · Argo CD · Kyverno · Trivy Operator · GitHub Actions · Renovate
+**Stack:** KVM/QEMU + libvirt · Terraform · Ansible · RKE2 (CIS profile) · Argo CD · Kyverno · Trivy Operator · GitHub Actions · Renovate
 
-> **Status:** work in progress. The code is written and linted, but not yet run end to end on my Proxmox host. Fixes from the first real deployment will land as pull requests.
+> **Branch `KVM`:** the same lab on a plain Linux host with KVM/QEMU and libvirt instead of Proxmox. Everything above the hypervisor (Ansible, RKE2, Argo CD, the security pipeline) is identical to `main`.
+>
+> **Status:** work in progress. The code is written and linted, but not yet run end to end on my KVM host. Fixes from the first real deployment will land as pull requests.
 
 ## Why I built this
 
@@ -20,7 +22,7 @@ A hardened Kubernetes homelab built the way I would build it for a customer: inf
 
 A change travels through four stages:
 
-1. **Provision.** Terraform clones VMs on Proxmox from a cloud-init template and writes the Ansible inventory.
+1. **Provision.** Terraform talks to libvirt: it creates a NAT network, downloads one Ubuntu cloud image, gives every node a copy-on-write qcow2 disk and a cloud-init ISO (user, SSH key, static IP), starts the VMs and writes the Ansible inventory.
 2. **Configure.** Ansible hardens the operating system (SSH, swap, time sync), installs RKE2 with its CIS profile, joins the nodes, and installs Argo CD once.
 3. **Deliver.** Argo CD watches `gitops/apps` in this repository (app-of-apps pattern) and installs Kyverno, the policies, Trivy Operator and the demo workload. From here on, the cluster only changes when `main` changes.
 4. **Guard.** Every pull request runs linters, the open-source scanners and the same Kyverno policies the cluster enforces. In the cluster, Kyverno and Pod Security Admission block what CI missed, and Trivy Operator keeps scanning what is already running.
@@ -43,8 +45,8 @@ flowchart LR
     ci -->|SARIF| sec[GitHub Security tab]
     ci -->|merge to main| git[(Git repo)]
 
-    subgraph lab[Proxmox homelab]
-        tf[Terraform<br/>VMs from cloud-init template] --> ans[Ansible<br/>hardening · RKE2 · Argo CD bootstrap]
+    subgraph lab[KVM/QEMU host - libvirt]
+        tf[Terraform<br/>NAT network · qcow2 disks · cloud-init] --> ans[Ansible<br/>hardening · RKE2 · Argo CD bootstrap]
         ans --> k8s[RKE2 cluster<br/>CIS profile · PSA restricted]
         argo[Argo CD] -->|sync| k8s
         k8s --- kyv[Kyverno admission]
@@ -74,7 +76,7 @@ See [docs/adding-a-scanner.md](docs/adding-a-scanner.md) for the contract and a 
 ## Repository layout
 
 ```
-terraform/         Proxmox VMs (bpg/proxmox) and the generated Ansible inventory
+terraform/         libvirt network, volumes and VMs (dmacvicar/libvirt v0.9) and the generated Ansible inventory
 ansible/           Node hardening, RKE2 server/agent, Argo CD bootstrap
 gitops/apps/       Argo CD Applications (app of apps)
 gitops/platform/   Cluster-wide policies
@@ -83,36 +85,71 @@ gitops/workloads/  Workloads, deployed with restricted security contexts and Net
 docs/              How to extend the pipeline
 ```
 
-## Quick start
+## Quick start (KVM/QEMU)
 
-Requirements: a Proxmox VE host with a cloud-init template (Ubuntu 24.04 or openSUSE Leap 15.6), an API token, Terraform ≥ 1.6, Ansible ≥ 2.16.
+**Host requirements:** a Linux machine with CPU virtualisation enabled, KVM, QEMU and libvirt, roughly 12 CPU threads, 24 GiB RAM and 250 GiB free disk for the default three nodes. Terraform ≥ 1.6, Ansible ≥ 2.16.
 
-1. **Fork and point the repo at your fork.** Replace `gabrielstein` with your GitHub user in `ansible/group_vars/rke2.yml` and `gitops/apps/*.yaml`.
-2. **Create the VMs.**
+```bash
+# openSUSE / SLES
+sudo zypper install -t pattern kvm_server kvm_tools && sudo zypper install libvirt
+# Ubuntu / Debian
+sudo apt install qemu-kvm libvirt-daemon-system libvirt-clients
+# Fedora
+sudo dnf install @virtualization
+
+sudo systemctl enable --now libvirtd
+sudo usermod -aG libvirt "$USER"        # log out and back in
+virsh -c qemu:///system pool-list --all  # a pool named "default" must exist and be active
+```
+
+No `default` pool yet?
+
+```bash
+virsh -c qemu:///system pool-define-as default dir --target /var/lib/libvirt/images
+virsh -c qemu:///system pool-autostart default
+virsh -c qemu:///system pool-start default
+```
+
+1. **Point the repo at your fork.** Replace `gabrielstein` with your GitHub user in `ansible/group_vars/rke2.yml` and `gitops/apps/*.yaml`, and set `targetRevision` / `gitops_repo_revision` to `KVM` if Argo CD should follow this branch.
+2. **Create the network and VMs.**
    ```bash
-   export PROXMOX_VE_ENDPOINT="https://pve.lab.local:8006/"
-   export PROXMOX_VE_API_TOKEN="terraform@pve!homelab=<secret>"
    cd terraform
-   cp terraform.tfvars.example terraform.tfvars   # adjust IPs and sizes
+   cp terraform.tfvars.example terraform.tfvars   # adjust sizes; IPs must be inside 192.168.123.0/24
    terraform init && terraform apply
+   virsh -c qemu:///system list --all
    ```
    Terraform writes `ansible/inventory.ini`.
-3. **Configure the cluster.**
+3. **Configure the cluster.** The nodes sit on a NAT network that only the KVM host can reach. Run Ansible on the host, or from your workstation through the host:
    ```bash
    cd ../ansible
    cp group_vars/vault.yml.example group_vars/vault.yml
    # set vault_rke2_token (openssl rand -hex 32), then:
    ansible-vault encrypt group_vars/vault.yml
    ansible-playbook playbooks/site.yml --ask-vault-pass
+   # from a workstation instead of the host:
+   # ansible-playbook playbooks/site.yml --ask-vault-pass \
+   #   -e "ansible_ssh_common_args='-o ProxyJump=you@kvm-host'"
    ```
-4. **Hand over to GitOps.** The last play installs Argo CD and the root application. From now on every change goes through a pull request.
+4. **Hand over to GitOps.** The last play installs Argo CD and the root application.
    ```bash
-   export KUBECONFIG=$PWD/kubeconfig-rke2-cp-01.yaml   # change the server address to the node IP
+   export KUBECONFIG=$PWD/kubeconfig-rke2-cp-01.yaml   # change the server address to 192.168.123.21
    kubectl -n argocd get applications
    ```
 
+### Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| `terraform apply` fails on the volume | `virsh pool-list --all`: the pool must be active |
+| Permission denied on qemu:///system | Is your user in the `libvirt` group (new login needed)? |
+| Node never answers SSH | `virsh domifaddr <node>`, `virsh vncdisplay <node>` and look at the console; cloud-init needs 1-2 minutes on first boot |
+| Wrong NIC name in the guest | The netplan config matches `en*`; check `ip link` on the VNC console |
+| Start over | `terraform destroy` removes VMs, disks, ISOs and the network |
+
 ## Design decisions
 
+- **libvirt NAT network with static IPs.** The lab does not depend on the home router or its DHCP; the same addresses come back on every rebuild. Swap the interface source for a bridge (`source = { bridge = { bridge = "br0" } }`) to put the nodes on the LAN.
+- **Copy-on-write disks.** One base image is downloaded once; each node disk only stores its own changes, so a rebuild takes minutes.
 - **RKE2 with the CIS profile.** Hardened defaults (etcd user, kernel parameters, Pod Security Admission restricted, secrets encryption) instead of hardening by hand afterwards.
 - **One documented exception.** `trivy-system` runs with the `privileged` Pod Security level because the node collector needs host access for the CIS node checks. Every other namespace stays `restricted`.
 - **Default-deny networking.** Workloads start with a deny-all NetworkPolicy and open only the ports they need.

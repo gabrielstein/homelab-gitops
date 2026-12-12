@@ -1,12 +1,11 @@
 # Copy to terraform.tfvars and adjust. terraform.tfvars is git-ignored.
-proxmox_node   = "pve"
-template_vm_id = 9000
-datastore      = "local-lvm"
-bridge         = "vmbr0"
-gateway        = "192.168.10.1"
+libvirt_uri     = "qemu:///system" # or "qemu+ssh://you@kvm-host/system"
+storage_pool    = "default"
+network_gateway = "192.168.123.1"
 
+# memory in MiB, disk in GiB. Addresses must sit inside the NAT network.
 nodes = {
-  "rke2-cp-01" = { vm_id = 201, role = "server", ip = "192.168.10.21", cores = 4, memory = 8192, disk = 60 }
-  "rke2-wk-01" = { vm_id = 211, role = "agent", ip = "192.168.10.31", cores = 4, memory = 8192, disk = 80 }
-  "rke2-wk-02" = { vm_id = 212, role = "agent", ip = "192.168.10.32", cores = 4, memory = 8192, disk = 80 }
+  "rke2-cp-01" = { role = "server", ip = "192.168.123.21", cores = 4, memory = 8192, disk = 60 }
+  "rke2-wk-01" = { role = "agent", ip = "192.168.123.31", cores = 4, memory = 8192, disk = 80 }
+  "rke2-wk-02" = { role = "agent", ip = "192.168.123.32", cores = 4, memory = 8192, disk = 80 }
 }
